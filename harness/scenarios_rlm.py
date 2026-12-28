@@ -348,9 +348,198 @@ def _build_code_audit() -> RLMScenario:
     )
 
 
+def _build_semantic_triage() -> RLMScenario:
+    """~175K chars of 90 customer incident reports requiring semantic sub-LLM
+    classification (`llm_query` / `llm_query_batched`).
+
+    Exactly 4 reports describe a *silent data-integrity / data-loss* defect
+    where an API returned HTTP 200 / success while quietly dropping, truncating,
+    or overwriting customer records — phrased completely differently without
+    using the literal keywords "silent", "corrupt", or "data loss".
+    """
+    rng = random.Random(20260405)
+    normal_templates = [
+        "Customers in {region} saw elevated p99 latency ({ms}ms) on the dashboard endpoint after the afternoon deploy. Requests eventually returned accurate totals with no missing records.",
+        "The SSO login button failed to render on Safari 18 due to a CSS flexbox regression. Users received a clear error banner and could sign in on Chrome.",
+        "Monthly PDF invoices showed the old company logo in the header. All line-item amounts, taxes, and customer addresses matched the ledger.",
+        "Webhook delivery to {region} endpoints timed out after 30s and returned HTTP 504; our retry queue re-delivered every event once connectivity recovered.",
+        "Search autocomplete returned 429 rate-limit errors during the marketing campaign spike. Clients retried with backoff and received complete responses.",
+        "Export CSV download took 45 seconds instead of 5 seconds for accounts with over 50k rows, though the exported file checksum matched the database.",
+        "Dark mode contrast on the billing settings page failed WCAG AA checks; design opened a follow-up ticket to darken the border tokens.",
+        "Audit log pagination returned HTTP 400 when page_size exceeded 500; documented cap is 250 and the error response explained the limit.",
+    ]
+    regions = ["us-east", "eu-central", "ap-northeast", "sa-east", "ca-central"]
+
+    # 4 planted semantic silent-data-integrity incidents (no keyword giveaway!)
+    planted = {
+        11: (
+            "INC-7012",
+            "After upgrading the profile importer, batch uploads returned 200 OK and marked jobs green, "
+            "yet every phone number past the first 10 digits was quietly cut off before hitting Postgres. "
+            "No exception or warning appeared in client logs.",
+        ),
+        37: (
+            "INC-7038",
+            "The overnight ledger reconciliation job reported status=SUCCESS with zero errors, "
+            "but when two currencies shared a timestamp it overwrote the euro entry with the yen figure "
+            "and discarded the original row.",
+        ),
+        58: (
+            "INC-7059",
+            "Bulk tag updates responded with HTTP 200 and an updated=true payload, however any item "
+            "beyond index 100 in the request array was dropped on the floor without failing the call.",
+        ),
+        79: (
+            "INC-7080",
+            "Saving a draft contract displayed the green 'All changes saved' toast, yet attachments "
+            "larger than 2MB were replaced with zero-byte placeholders in object storage.",
+        ),
+    }
+
+    filler_tail = (
+        " Engineering triage notes: on-call acknowledged pager within 4 minutes, verified cluster CPU "
+        "and memory graphs stayed below 65%, checked recent feature-flag flips across staging and prod, "
+        "and posted an update in #ops-triage with links to Grafana panels and deployment commit hashes."
+    )
+
+    reports: list[str] = []
+    for i in range(90):
+        if i in planted:
+            inc_id, summary = planted[i]
+        else:
+            inc_id = f"INC-{7001 + i}"
+            tpl = rng.choice(normal_templates)
+            summary = tpl.format(region=rng.choice(regions), ms=rng.randint(850, 4200))
+        extra = " ".join(
+            f"Check #{k}: service={rng.choice(['api','web','worker','edge'])} region={rng.choice(regions)} status=reviewed."
+            for k in range(18)
+        )
+        reports.append(
+            f"--- REPORT {inc_id} (2026-11-{(i % 28) + 1:02d}) ---\n"
+            f"Summary: {summary}\n"
+            f"Details:{filler_tail} {extra}\n"
+        )
+
+    context = "\n".join(reports)
+    expected = ["INC-7012", "INC-7038", "INC-7059", "INC-7080"]
+
+    def _check(pred: Any) -> bool:
+        ids = getattr(pred, "incident_ids", None)
+        if not isinstance(ids, list):
+            return False
+        norm = sorted(str(x).strip().upper() for x in ids)
+        return norm == expected
+
+    return RLMScenario(
+        name="rlm_semantic_triage",
+        signature="context, query -> incident_ids: list[str]",
+        context=context,
+        query=(
+            "The context contains 90 customer incident reports (`INC-7001` through `INC-7090`). "
+            "Find ALL reports describing a silent data-integrity or silent data-loss bug — meaning "
+            "the system reported success (e.g. HTTP 200, green toast, status=SUCCESS) while quietly "
+            "truncating, dropping, zeroing out, or overwriting user data without raising an error. "
+            "Note that these reports do NOT use the words 'silent' or 'corruption', so you should "
+            "chunk the reports and use `llm_query_batched` for semantic triage. "
+            "Return the sorted list of matching incident IDs as `incident_ids`."
+        ),
+        check=_check,
+        max_iters=8,
+        description=f"~{len(context)//1000}K char semantic incident triage requiring llm_query_batched",
+    )
+
+
+def _build_policy_synthesis() -> RLMScenario:
+    """~150K chars of 60 regional compliance memos with natural-language
+    superseding amendments affecting APAC telemetry retention."""
+    rng = random.Random(20260406)
+    filler_topics = [
+        "Vendor onboarding questionnaires must be renewed every 24 months by Legal Operations.",
+        "Physical badge access logs for EMEA headquarters are archived under standard building guidelines.",
+        "Developer laptops must enable full-disk encryption and automatic screen lock after 5 minutes.",
+        "North America customer support recordings follow the standard 90-day quality assurance window.",
+        "Quarterly penetration testing summaries are distributed to the security steering committee.",
+        "Staging environments may never mount production object-storage buckets under any circumstance.",
+        "Third-party subprocessor lists are published thirty days prior to contract activation.",
+    ]
+
+    # Planted chain of natural-language APAC telemetry retention rules:
+    # Memo 08 (2025-02-10): baseline APAC telemetry retention = 180 days
+    # Memo 27 (2025-09-18): lowers APAC telemetry retention to 90 days
+    # Memo 49 (2026-06-03): supersedes all prior APAC telemetry rules -> 45 days (POL-2026-049)
+    # Decoy Memo 54 (2026-08-12): mentions APAC *billing* (not telemetry!) retention = 365 days
+    special_memos = {
+        8: (
+            "POL-2025-008",
+            "2025-02-10",
+            "APAC Telemetry Retention Baseline: All telemetry logs originating from Asia-Pacific "
+            "(APAC) clusters shall be retained for one hundred eighty (180) days from ingestion.",
+        ),
+        27: (
+            "POL-2025-027",
+            "2025-09-18",
+            "APAC Telemetry Amendment: Effective immediately, this directive replaces the February "
+            "2025 baseline and reduces Asia-Pacific (APAC) telemetry log retention to ninety (90) days.",
+        ),
+        49: (
+            "POL-2026-049",
+            "2026-06-03",
+            "Superseding APAC Telemetry Order: Notwithstanding any earlier retention schedules "
+            "issued in 2025, all APAC telemetry event logs must be purged after exactly forty-five "
+            "(45) days. All prior APAC telemetry retention policies are hereby superseded.",
+        ),
+        54: (
+            "POL-2026-054",
+            "2026-08-12",
+            "APAC Statutory Billing Archive: Financial invoices and tax receipts for APAC customers "
+            "must be preserved for 365 days. This rule applies strictly to billing records and does "
+            "not alter engineering telemetry retention schedules.",
+        ),
+    }
+
+    memos: list[str] = []
+    for i in range(60):
+        body = " ".join(rng.choices(filler_topics, k=26))
+        if i in special_memos:
+            mid, date_str, clause = special_memos[i]
+        else:
+            mid = f"POL-2025-{100 + i}"
+            date_str = f"2025-{(i % 12) + 1:02d}-{(i % 27) + 1:02d}"
+            clause = f"General Governance Note ({mid}): Regional teams should confirm annual policy attestations."
+        memos.append(f"=== POLICY {mid} (Effective {date_str}) ===\n{body}\n{clause}\n")
+
+    context = "\n".join(memos)
+
+    def _check(pred: Any) -> bool:
+        try:
+            days = int(getattr(pred, "retention_days", -1))
+        except (TypeError, ValueError):
+            return False
+        memo_id = str(getattr(pred, "superseding_memo_id", "")).strip().upper()
+        return days == 45 and memo_id == "POL-2026-049"
+
+    return RLMScenario(
+        name="rlm_policy_synthesis",
+        signature="context, query -> retention_days: int, superseding_memo_id: str",
+        context=context,
+        query=(
+            "The context contains 60 governance policy memos. Determine the CURRENT effective "
+            "retention period (in integer days) for APAC engineering telemetry logs after accounting "
+            "for all superseding amendments (ignore non-telemetry rules such as billing/invoices). "
+            "Use Python + `llm_query` to interpret the relevant memos accurately. "
+            "Return `retention_days` (int) and `superseding_memo_id` (e.g. 'POL-2026-XXX')."
+        ),
+        check=_check,
+        max_iters=8,
+        description=f"~{len(context)//1000}K char policy amendment synthesis using llm_query",
+    )
+
+
 RLM_SCENARIOS: dict[str, RLMScenario] = {
     "rlm_logs": _build_log_forensics(),
     "rlm_html": _build_html_audit(),
     "rlm_multihop": _build_multihop_docs(),
     "rlm_code": _build_code_audit(),
+    "rlm_semantic": _build_semantic_triage(),
+    "rlm_policy": _build_policy_synthesis(),
 }

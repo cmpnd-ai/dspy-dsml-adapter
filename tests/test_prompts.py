@@ -33,15 +33,20 @@ def test_dialect_tags_lookup():
     v32 = get_dialect_tags("v3.2")
     assert v32.open_calls() == f"<{DSML_TOKEN}function_calls>"
 
+    ascii_t = get_dialect_tags("ascii")
+    assert ascii_t.open_calls() == "<|DSML| calls>"
+    assert ascii_t.open_invoke("f") == '<|DSML| invoke name="f">'
+
     with pytest.raises(ValueError):
         get_dialect_tags("unknown")  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("dialect", ["v4", "v4.1", "v3.2"])
+@pytest.mark.parametrize("dialect", ["v4", "v4.1", "v3.2", "ascii"])
 def test_tool_system_prompt_exemplar_round_trips(dialect):
     tags = get_dialect_tags(dialect)
     prompt = build_tool_system_prompt("Answer the question.", [_weather_tool()], tags)
-    assert "### Available Tool Schemas" in prompt
+    assert "<tool_definitions>" in prompt
+    assert "## Tools" not in prompt
     assert '"name": "get_weather"' in prompt
     # The concrete example in the prompt must parse back cleanly.
     _, calls = split_thought_and_calls(prompt)

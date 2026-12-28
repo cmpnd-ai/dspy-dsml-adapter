@@ -8,8 +8,9 @@ import logging
 from contextvars import ContextVar
 from typing import Any, get_origin
 
+from dspy._vendor.lm15.types import tool_result
 from dspy.adapters.base import Adapter as _BaseAdapter
-from dspy.adapters.base import Prompt
+from dspy.adapters.base import Prompt, _tool_result_content, user_message
 from dspy.adapters.chat_adapter import ChatAdapter, FieldInfoWithName
 from dspy.adapters.types.reasoning import Reasoning
 from dspy.adapters.types.tool import Tool, ToolCallResults, ToolCalls
@@ -48,6 +49,7 @@ _ADAPTER_FORMAT = _BaseAdapter.format
 # Per-call ContextVars populated in `_call_preprocess` (safe under async/threads).
 _ACTIVE_TOOLS: ContextVar[dict[str, Tool]] = ContextVar("dsml_adapter_active_tools", default={})
 _FORCED_TOOL: ContextVar[str | None] = ContextVar("dsml_adapter_forced_tool", default=None)
+_ORIGINAL_SIGNATURE: ContextVar[type[Signature] | None] = ContextVar("dsml_adapter_original_sig", default=None)
 
 
 def _forced_tool_name(tool_choice: Any) -> str | None:
@@ -92,6 +94,25 @@ def _as_tool_list(value: Any) -> list[Tool]:
     if not value:
         return []
     return list(value) if isinstance(value, list) else [value]
+
+
+def _reasoning_explicitly_disabled(lm: Any, lm_kwargs: dict[str, Any]) -> bool:
+    """True when the caller explicitly turned off native reasoning/thinking."""
+    extra_body = lm_kwargs.get("extra_body") or getattr(lm, "kwargs", {}).get("extra_body") or {}
+    for container in (lm_kwargs, getattr(lm, "kwargs", {}), extra_body):
+        if not isinstance(container, dict):
+            continue
+        thinking = container.get("thinking")
+        if isinstance(thinking, dict) and thinking.get("type") == "disabled":
+            return True
+        reasoning = container.get("reasoning")
+        if isinstance(reasoning, dict) and (
+            reasoning.get("enabled") is False or reasoning.get("effort") in ("none", "off")
+        ):
+            return True
+        if "reasoning_effort" in container and container["reasoning_effort"] in ("none", "off"):
+            return True
+    return False
 
 
 def _render_tool_results(results: ToolCallResults) -> str:
@@ -248,6 +269,12 @@ class DSMLAdapter(ChatAdapter):
       escaping and never collide with HTML/XML tags or `[[ ## ... ## ]]`
       markers, while typed non-string values use JSON. REPL observations replay
       as `<tool_result>` blocks inside merged user turns for KV prefix caching.
+    - **Native reasoning (`use_native_reasoning=True`, default)**:
+      Drops `dspy.Reasoning` text fields (such as RLM's `plan` or
+      ChainOfThought's `reasoning`) from the text output schema even when
+      DSPy's static capability table marks custom DeepSeek-V4.1 endpoints as
+      `supports_reasoning=False`, avoiding double-reasoning and populating
+      `dspy.Reasoning` directly from `ThinkingPart` / `reasoning_content`.
     - **Tool-calling signatures (`ReAct`, `ToolCalls`)**:
       By default (`use_native_function_calling=True`), sends tool schemas
       natively even for endpoints whose model IDs are absent from DSPy's static
@@ -256,9 +283,11 @@ class DSMLAdapter(ChatAdapter):
       V4.1 DSML template AND automatically rescuing any raw DSML tool calls
       that leak into `message.content` or reasoning blocks. Set
       `use_native_function_calling=False` for pure text-native DSML prompting
-      on servers without tool-calling support.
-    - **Reasoning resilience**: Strips leaked `<think>` blocks and rescues
-      answers or tool calls routed into the reasoning channel.
+      on servers without tool-calling support (use `dialect="ascii"` on V4.1
+      gateways whose server-side parser intercepts full-width DSML).
+    - **Reasoning resilience**: Strips leaked `<think>` blocks, repairs fused
+      `</｜DSML｜parameter name="...">` boundaries, and rescues answers or tool
+      calls routed into the reasoning channel.
 
     Args:
         callbacks: Optional list of DSPy callbacks.
@@ -271,11 +300,20 @@ class DSMLAdapter(ChatAdapter):
               `<｜DSML｜ parameter>` (for raw or unparsed V4.1 endpoints).
             - `"v3.2"`: `<｜DSML｜function_calls>`, `<｜DSML｜invoke>`,
               `<｜DSML｜parameter>`.
-            The parser always accepts all three dialects plus ASCII `|DSML|`.
+            - `"ascii"`: `<|DSML| calls>`, `<|DSML| invoke>`, `<|DSML| parameter>`
+              (immune to both V4 and V4.1 server-side full-width DSML parsers).
+            The parser always accepts all four dialects unconditionally.
         use_native_function_calling: Whether to send tool definitions natively
             (default `True`, activating the server's native DSML template with
             automatic DSML leak recovery). Set to `False` for text-native DSML
             tool prompting.
+        use_native_reasoning: Whether to treat `dspy.Reasoning` fields (such as
+            `RLM`'s `plan` and `ChainOfThought`'s `reasoning`) as native
+            thinking-channel outputs even when DSPy's static metadata reports
+            `lm.supports_reasoning=False` (default `True`). Automatically
+            yields to explicit disabling (`reasoning_effort="none"` or
+            `thinking={"type": "disabled"}`). Set to `False` for non-reasoning
+            models that do not emit `ThinkingPart` / `reasoning_content`.
         parallel_tool_calls: Optional provider flag when native tool calling is
             active.
         native_response_types: Output field types handled natively by the LM.
@@ -291,6 +329,7 @@ class DSMLAdapter(ChatAdapter):
         callbacks: list[BaseCallback] | None = None,
         dialect: DSMLDialect = "v4",
         use_native_function_calling: bool = True,
+        use_native_reasoning: bool = True,
         parallel_tool_calls: bool | None = None,
         native_response_types: list[type] | None = None,
         strict_parse: bool = False,
@@ -305,11 +344,13 @@ class DSMLAdapter(ChatAdapter):
         )
         self.dialect: DSMLDialect = dialect
         self._tags: DialectTags = get_dialect_tags(dialect)
+        self.use_native_reasoning = use_native_reasoning
         self.strict_parse = strict_parse
 
     # -------- call pipeline --------
 
     def _call_preprocess(self, lm, lm_kwargs, signature, inputs):
+        _ORIGINAL_SIGNATURE.set(signature)
         tools_field = _tools_field(signature)
         tc_field = _tool_calls_field(signature)
         tools = _as_tool_list(inputs.get(tools_field)) if tools_field else []
@@ -332,14 +373,23 @@ class DSMLAdapter(ChatAdapter):
 
             signature = signature.delete(tc_field)
             signature = signature.delete(tools_field)
-            # On native DSML tool-calling turns, DeepSeek emits reasoning in
-            # `ThinkingPart` and leaves visible `content` empty alongside
-            # `tool_calls`. Drop a standalone Reasoning output field (like
-            # ReAct's `next_thought`) from the text schema so the prompt does
-            # not ask for a conflicting text field; `_call_postprocess` still
-            # fills it via `Reasoning.parse_lm_response`.
             for name, field in list(signature.output_fields.items()):
                 if field.annotation is Reasoning:
+                    signature = signature.delete(name)
+        elif (
+            self.use_native_reasoning
+            and Reasoning in self.native_response_types
+            and not _reasoning_explicitly_disabled(lm, lm_kwargs)
+        ):
+            # DeepSeek-V4 / V4.1 models reason natively in `ThinkingPart` even
+            # when DSPy's static snapshot reports `lm.supports_reasoning=False`.
+            # Strip `dspy.Reasoning` fields when at least one non-reasoning
+            # output field remains so the model does not reason twice.
+            reasoning_fields = [
+                name for name, field in signature.output_fields.items() if field.annotation is Reasoning
+            ]
+            if reasoning_fields and len(reasoning_fields) < len(signature.output_fields):
+                for name in reasoning_fields:
                     signature = signature.delete(name)
 
         return super()._call_preprocess(lm, lm_kwargs, signature, inputs)
@@ -348,7 +398,17 @@ class DSMLAdapter(ChatAdapter):
         if self.use_native_function_calling and _is_tool_signature(original_signature):
             responses = [_rescue_leaked_dsml_calls(r, original_signature) for r in responses]
         responses = [_rescue_reasoning(r, processed_signature) for r in responses]
-        return super()._call_postprocess(processed_signature, original_signature, responses)
+        values = super()._call_postprocess(processed_signature, original_signature, responses)
+
+        # Also backfill any native `dspy.Reasoning` field from Responses API
+        # `reasoning_text` blocks when `ThinkingPart` was empty.
+        for response, value in zip(responses, values):
+            for name, field in original_signature.output_fields.items():
+                if field.annotation is Reasoning and value.get(name) is None:
+                    thinking = _thinking_text(response)
+                    if thinking:
+                        value[name] = Reasoning(content=thinking)
+        return values
 
     # -------- format --------
 
@@ -384,6 +444,65 @@ class DSMLAdapter(ChatAdapter):
             required_tool=forced if tools and tools[0].name == forced else None,
         )
         return Prompt(system=system, messages=merged)
+
+    def format_demos(self, signature: type[Signature], demos: list[dict[str, Any]]) -> list[Message]:
+        """Format few-shot demos, including native `ToolCallPart` demos for
+        `dspy.ReAct` when `use_native_function_calling=True`."""
+        orig_sig = _ORIGINAL_SIGNATURE.get()
+        if (
+            self.use_native_function_calling
+            and demos
+            and orig_sig is not None
+            and _is_tool_signature(orig_sig)
+            and not _is_tool_signature(signature)
+        ):
+            tc_field = _tool_calls_field(orig_sig)
+            thought_field = _thought_field(orig_sig)
+            assert tc_field is not None
+            messages: list[Message] = []
+            for demo_idx, demo in enumerate(demos):
+                raw_calls = demo.get(tc_field)
+                if raw_calls is None:
+                    continue
+                calls = ToolCalls.model_validate(raw_calls)
+                if not calls.tool_calls:
+                    continue
+                user_text = self.format_user_message_content(signature, demo)
+                if user_text:
+                    messages.append(user_message(user_text))
+
+                thought = demo.get(thought_field) if thought_field else None
+                parts: list[Any] = []
+                if thought:
+                    thought_str = thought.content if isinstance(thought, Reasoning) else str(thought)
+                    if thought_str.strip():
+                        parts.append(TextPart(thought_str.strip()))
+                ensured_ids: list[str] = []
+                for call_idx, call in enumerate(calls.tool_calls):
+                    cid = call.id or f"demo_call_{demo_idx}_{call_idx}"
+                    ensured_ids.append(cid)
+                    parts.append(ToolCallPart(id=cid, name=call.name, input=serialize_for_json(call.args or {})))
+                messages.append(Message.assistant(parts))
+
+                if calls.tool_call_results is not None:
+                    results = ToolCallResults.model_validate(calls.tool_call_results)
+                    if len(results.tool_call_results) == len(ensured_ids):
+                        messages.append(
+                            Message.tool(
+                                [
+                                    tool_result(
+                                        cid,
+                                        _tool_result_content(res.value),
+                                        name=res.name,
+                                        is_error=res.is_error,
+                                    )
+                                    for cid, res in zip(ensured_ids, results.tool_call_results)
+                                ]
+                            )
+                        )
+            return messages
+
+        return super().format_demos(signature, demos)
 
     def format_field_description(self, signature: type[Signature]) -> str:
         return build_field_descriptions(signature)

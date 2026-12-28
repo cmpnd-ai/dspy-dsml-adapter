@@ -69,4 +69,6 @@ def build_adapter(name: str):
         return XMLAdapter()
     if name == "dsml":
         return DSMLAdapter()
+    if name == "dsml_text":
+        return DSMLAdapter(use_native_function_calling=False, dialect="ascii")
     raise ValueError(f"Unknown adapter: {name!r}")

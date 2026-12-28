@@ -1,0 +1,161 @@
+model,suite,scenario,adapter,run_idx,succeeded,parse_failures,exec_failures,turns,latency_s,prompt_tokens,completion_tokens,termination_reason,error
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,json,0,False,1,0,0,1.45,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,json,0,False,1,0,0,3.62,0,0,,"AdapterParseError: Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: ```python
+import json, re
+lines = context.splitlines"
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,chat,0,False,2,0,0,4.2,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,dsml,0,True,0,0,4,6.96,14564,1033,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,chat,0,True,0,0,3,6.98,9680,1100,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,xml,0,True,0,0,4,9.29,14341,1360,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,dsml,0,True,0,0,6,6.6,29084,1066,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,chat,0,True,1,0,7,8.63,29985,1163,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,chat,0,True,0,0,4,4.69,20793,896,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,xml,0,True,0,1,6,13.56,26621,2303,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,json,0,True,0,0,7,9.24,25479,1255,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,dsml,0,True,0,0,8,8.03,33051,1054,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,xml,0,True,0,0,6,10.36,22118,811,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,json,0,False,1,0,0,0.7,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,xml,0,True,0,0,4,6.49,20482,919,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,chat,0,False,2,0,0,0.82,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,json,0,False,1,0,0,0.56,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,json,0,True,0,0,5,10.56,19572,1769,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,dsml,0,True,0,0,5,8.65,17800,1027,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,chat,1,False,2,0,0,4.21,0,0,,"AdapterParseError: Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: ```python
+import json, re
+lines = context.splitlines"
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,json,1,False,1,0,0,2.67,0,0,,"AdapterParseError: Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: ```python
+import json, re
+lines = context.splitlines"
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,dsml,0,True,0,0,6,10.9,35067,1542,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,xml,0,True,0,0,7,13.41,42174,2334,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,dsml,0,True,0,1,8,20.31,68588,2432,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,json,1,False,1,0,0,0.56,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,xml,1,True,0,0,4,8.56,13827,1264,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,chat,0,True,0,1,8,24.62,71924,3094,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,dsml,1,True,0,0,4,6.99,14295,1055,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,json,1,False,1,0,0,0.39,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,chat,1,False,2,0,0,1.22,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,chat,1,True,0,1,4,6.72,13557,1501,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,xml,1,True,0,0,5,6.42,19179,1162,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,dsml,1,True,0,0,5,6.88,20733,1097,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,chat,1,True,0,0,4,5.51,22021,917,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,dsml,1,True,0,0,8,7.51,32814,1046,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,xml,1,True,0,0,6,8.88,20398,1059,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,json,1,False,1,0,0,5.52,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,json,1,False,1,0,0,0.49,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,dsml,1,True,0,0,5,7.47,21848,892,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,xml,1,True,0,0,6,10.74,25530,1450,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,json,1,False,1,0,0,0.4,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,chat,1,False,2,0,0,1.32,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,xml,0,True,0,0,8,43.58,99202,3621,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,dsml,1,True,0,0,8,10.63,43323,1379,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,dsml,1,True,0,0,8,19.03,59425,3239,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,json,2,False,1,0,0,3.29,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,chat,1,True,0,1,8,21.99,77014,3331,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,chat,2,True,0,0,3,12.14,9589,1546,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,xml,2,True,0,0,4,5.49,13563,1053,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_log_forensics,dsml,2,True,0,0,4,5.05,13759,1023,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,xml,1,True,0,0,8,20.0,49640,2441,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,chat,2,False,2,0,0,1.2,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,json,2,False,1,0,0,5.69,0,0,,"AdapterParseError: Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: {
+            ""category"": cat.group(1),
+            "
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,chat,2,True,0,1,4,9.55,13788,1659,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,dsml,2,True,0,0,6,8.27,26299,1367,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,xml,1,True,1,0,8,34.34,75522,4266,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,json,2,True,0,0,6,7.03,21194,816,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,chat,2,False,2,0,0,1.79,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,dsml,2,True,0,0,7,6.76,28214,1048,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_html_audit,xml,2,True,0,0,4,12.78,13982,1648,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,json,2,False,1,0,0,1.09,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_multihop_docs,xml,2,True,0,0,6,11.26,21816,1022,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,xml,2,True,0,0,4,5.09,17808,1012,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,chat,2,False,2,0,0,0.83,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,json,2,False,1,0,0,0.42,0,0,,"AdapterParseError: LM response cannot be serialized to a JSON object.
+
+Adapter JSONAdapter failed to parse the LM response. 
+
+LM Response: "
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,dsml,2,True,0,0,5,5.66,17300,1169,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_code_audit,json,2,True,0,0,5,7.29,24565,1476,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,dsml,2,True,0,0,8,19.54,67011,1934,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,chat,2,True,0,0,8,28.96,74642,2638,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,xml,2,True,0,0,8,34.01,52353,2526,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_policy_synthesis,dsml,2,True,0,0,8,35.82,49707,1566,submit,
+openai/deepseek-4.1-flash-1214,rlm,rlm_semantic_triage,xml,2,True,1,1,8,69.58,70902,5476,submit,

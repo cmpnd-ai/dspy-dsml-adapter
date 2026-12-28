@@ -32,6 +32,7 @@ RESULTS_DIR = Path(__file__).parent / "results"
 TRACES_DIR = Path(__file__).parent / "traces"
 
 CSV_FIELDS = [
+    "model",
     "suite",
     "scenario",
     "adapter",
@@ -110,6 +111,7 @@ def _run_react_once(
     adapter = build_adapter(adapter_name)
     t0 = time.perf_counter()
     row: dict[str, Any] = {
+        "model": lm.model,
         "suite": "react",
         "scenario": scenario.name,
         "adapter": adapter_name,
@@ -163,6 +165,7 @@ def _run_rlm_once(
     adapter = build_adapter(adapter_name)
     t0 = time.perf_counter()
     row: dict[str, Any] = {
+        "model": lm.model,
         "suite": "rlm",
         "scenario": scenario.name,
         "adapter": adapter_name,
@@ -222,6 +225,7 @@ def _run_structured_once(
     adapter = build_adapter(adapter_name)
     t0 = time.perf_counter()
     row: dict[str, Any] = {
+        "model": lm.model,
         "suite": "structured",
         "scenario": scenario.name,
         "adapter": adapter_name,
@@ -284,25 +288,27 @@ def main(argv: list[str] | None = None) -> int:
         max_tokens=args.max_tokens,
     )
 
-    jobs: list[tuple[str, Any, str, int]] = []
+    # Build jobs interleaved round-robin across adapters so remote provider
+    # queue/batch latency variance is spread evenly across all adapters.
+    suite_scenarios: list[tuple[str, Any]] = []
     if args.suite in ("react", "all"):
         for key, sc in REACT_SCENARIOS.items():
             if wanted is None or key in wanted or sc.name in wanted:
-                for ad in adapters:
-                    for r in range(args.runs):
-                        jobs.append(("react", sc, ad, r))
+                suite_scenarios.append(("react", sc))
     if args.suite in ("rlm", "all"):
         for key, sc in RLM_SCENARIOS.items():
             if wanted is None or key in wanted or sc.name in wanted:
-                for ad in adapters:
-                    for r in range(args.runs):
-                        jobs.append(("rlm", sc, ad, r))
+                suite_scenarios.append(("rlm", sc))
     if args.suite in ("structured", "all"):
         for key, sc in STRUCTURED_SCENARIOS.items():
             if wanted is None or key in wanted or sc.name in wanted:
-                for ad in adapters:
-                    for r in range(args.runs):
-                        jobs.append(("structured", sc, ad, r))
+                suite_scenarios.append(("structured", sc))
+
+    jobs: list[tuple[str, Any, str, int]] = []
+    for r in range(args.runs):
+        for suite_name, sc in suite_scenarios:
+            for ad in adapters:
+                jobs.append((suite_name, sc, ad, r))
 
     if not jobs:
         print("No jobs matched filters.", file=sys.stderr)
@@ -341,6 +347,7 @@ def main(argv: list[str] | None = None) -> int:
                     suite, sc, ad, r = futures[fut]
                     traceback.print_exc(file=sys.stderr)
                     row = {
+                        "model": lm.model,
                         "suite": suite,
                         "scenario": sc.name,
                         "adapter": ad,

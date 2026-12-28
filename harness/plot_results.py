@@ -1,9 +1,10 @@
 """Generate publication-quality benchmark figures from harness/results/*.csv.
 
-Outputs PNG figures into docs/figures/:
+Supports single-model or multi-model CSV sets and outputs PNG figures into
+docs/figures/:
   - benchmark_overview.png   (Task success by suite + total parse failures)
-  - rlm_scenarios.png        (Long-context RLM task success by scenario)
-  - react_efficiency.png     (ReAct parse failures + average token efficiency)
+  - rlm_scenarios.png        (6 long-context RLM scenarios + latency/token savings)
+  - react_efficiency.png     (ReAct parse failures + token footprint)
 """
 
 from __future__ import annotations
@@ -34,8 +35,8 @@ COLORS = {
 
 def load_all() -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
-    for name in ("rlm.csv", "react.csv", "structured.csv"):
-        with (RESULTS_DIR / name).open(encoding="utf-8") as f:
+    for path in sorted(RESULTS_DIR.glob("*.csv")):
+        with path.open(encoding="utf-8") as f:
             rows.extend(csv.DictReader(f))
     return rows
 
@@ -51,15 +52,15 @@ def _style_axes(ax: plt.Axes) -> None:
 
 
 def plot_overview(rows: list[dict[str, str]]) -> None:
+    n_per_adapter = len([r for r in rows if r["adapter"] == "dsml"])
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14.4, 5.0), gridspec_kw={"width_ratios": [1.85, 1.0]})
     fig.patch.set_facecolor("white")
 
-    # Panel A: Task success by suite
     suites = [
-        ("rlm", "Long-Context RLM\n(40K–192K chars)"),
+        ("rlm", "Long-Context RLM\n(6 tasks, 40K–192K)"),
         ("react", "ReAct\n(9 scenarios)"),
         ("structured", "Structured\n(2 scenarios)"),
-        ("all", "Overall\n(57 runs / adapter)"),
+        ("all", f"Overall\n({n_per_adapter} runs / adapter)"),
     ]
     x = np.arange(len(suites))
     width = 0.20
@@ -96,13 +97,20 @@ def plot_overview(rows: list[dict[str, str]]) -> None:
     ax1.set_xticklabels([label for _, label in suites], fontsize=9.5, color="#1E293B")
     ax1.set_ylim(0, 118)
     ax1.set_ylabel("Task Success (%)", fontsize=10.5, fontweight="bold", color="#1E293B")
-    ax1.set_title("Task Success by Suite (deepseek-4.1-flash on LunaRoute)", fontsize=11.5, fontweight="bold", color="#0F172A", pad=12)
+    ax1.set_title(
+        "Task Success Across deepseek-4.1-flash & 4.1-flash-1214 (408 Runs)",
+        fontsize=11.3,
+        fontweight="bold",
+        color="#0F172A",
+        pad=12,
+    )
     _style_axes(ax1)
-    ax1.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=4, fontsize=9.5)
+    ax1.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=4, fontsize=9.5)
 
-    # Panel B: Total parse failures across all 57 runs
+    # Panel B: Total parse failures
     order = ["json", "chat", "xml", "dsml"]
     pf_totals = [sum(int(r["parse_failures"]) for r in rows if r["adapter"] == ad) for ad in order]
+    max_pf = max(pf_totals) if pf_totals else 10
     y = np.arange(len(order))
     bars2 = ax2.barh(
         y,
@@ -119,7 +127,7 @@ def plot_overview(rows: list[dict[str, str]]) -> None:
         elif ad == "dsml":
             note = " (0.00 / run)"
         ax2.text(
-            pf + 0.8,
+            pf + max_pf * 0.02,
             bar.get_y() + bar.get_height() / 2,
             f"{pf}{note}",
             va="center",
@@ -132,9 +140,9 @@ def plot_overview(rows: list[dict[str, str]]) -> None:
     ax2.set_yticks(y)
     ax2.set_yticklabels([LABELS[ad] for ad in order], fontsize=10, color="#1E293B")
     ax2.invert_yaxis()
-    ax2.set_xlim(0, 52)
-    ax2.set_xlabel("Total AdapterParseErrors (57 runs)", fontsize=10.5, fontweight="bold", color="#1E293B")
-    ax2.set_title("Parse Failures Across All 57 Runs", fontsize=11.5, fontweight="bold", color="#0F172A", pad=12)
+    ax2.set_xlim(0, max_pf * 1.25)
+    ax2.set_xlabel(f"Total AdapterParseErrors ({n_per_adapter} runs)", fontsize=10.5, fontweight="bold", color="#1E293B")
+    ax2.set_title(f"Parse Failures Across All {n_per_adapter} Runs", fontsize=11.3, fontweight="bold", color="#0F172A", pad=12)
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_visible(False)
     ax2.spines["left"].set_color("#CBD5E1")
@@ -144,7 +152,7 @@ def plot_overview(rows: list[dict[str, str]]) -> None:
     ax2.tick_params(colors="#334155", labelsize=10)
 
     fig.tight_layout()
-    fig.subplots_adjust(bottom=0.20, wspace=0.30)
+    fig.subplots_adjust(bottom=0.20, wspace=0.28)
     fig.savefig(FIGURES_DIR / "benchmark_overview.png", dpi=220, facecolor="white")
     plt.close(fig)
 
@@ -152,17 +160,19 @@ def plot_overview(rows: list[dict[str, str]]) -> None:
 def plot_rlm_scenarios(rows: list[dict[str, str]]) -> None:
     rlm_rows = [r for r in rows if r["suite"] == "rlm"]
     scenarios = [
-        ("rlm_code_audit", "Code Audit\n(~40K chars)"),
-        ("rlm_html_audit", "HTML Catalog Audit\n(~71K chars)"),
-        ("rlm_multihop_docs", "4-Hop Memo Chain\n(~109K chars)"),
-        ("rlm_log_forensics", "Log Forensics\n(~192K chars)"),
+        ("rlm_code_audit", "Code Audit\n(40K)"),
+        ("rlm_html_audit", "HTML Audit\n(71K)"),
+        ("rlm_multihop_docs", "4-Hop Memos\n(109K)"),
+        ("rlm_policy_synthesis", "Policy Synth*\n(145K, sub-LM)"),
+        ("rlm_semantic_triage", "Semantic Triage*\n(175K, sub-LM)"),
+        ("rlm_log_forensics", "Log Forensics\n(192K)"),
     ]
 
-    fig, ax = plt.subplots(figsize=(10.5, 4.7))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.4, 5.1), gridspec_kw={"width_ratios": [2.35, 1.0]})
     fig.patch.set_facecolor("white")
 
     x = np.arange(len(scenarios))
-    width = 0.19
+    width = 0.20
 
     for i, ad in enumerate(ADAPTERS):
         vals = []
@@ -172,59 +182,102 @@ def plot_rlm_scenarios(rows: list[dict[str, str]]) -> None:
             vals.append(100.0 * sum(r["succeeded"] == "True" for r in cell) / len(cell))
             pfs.append(sum(int(r["parse_failures"]) for r in cell))
         offset = (i - 1.5) * width
-        bars = ax.bar(
+        bars = ax1.bar(
             x + offset,
             vals,
-            width * 0.92,
+            width * 0.84,
             label=LABELS[ad],
             color=COLORS[ad],
             edgecolor="#1E3A8A" if ad == "dsml" else "none",
             linewidth=1.1 if ad == "dsml" else 0,
         )
         for bar, v, pf in zip(bars, vals, pfs):
-            suffix = "*" if (pf > 0 and v == 100.0) else ""
-            ax.text(
+            suffix = "†" if (pf > 0 and v == 100.0) else ""
+            ax1.text(
                 bar.get_x() + bar.get_width() / 2,
                 v + 2.0,
                 f"{v:.0f}%{suffix}",
                 ha="center",
                 va="bottom",
-                fontsize=8.8,
+                fontsize=6.5,
                 fontweight="bold" if ad == "dsml" else "normal",
                 color="#1E3A8A" if ad == "dsml" else "#334155",
             )
 
-    ax.set_xticks(x)
-    ax.set_xticklabels([label for _, label in scenarios], fontsize=10, color="#1E293B")
-    ax.set_ylim(0, 118)
-    ax.set_ylabel("Task Success (% of 5 runs)", fontsize=10.5, fontweight="bold", color="#1E293B")
-    ax.set_title("Long-Context RLM Suite (dspy.RLM + LocalInterpreter on deepseek-4.1-flash)", fontsize=11.5, fontweight="bold", color="#0F172A", pad=12)
-    _style_axes(ax)
-    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=4, fontsize=9.8)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([label for _, label in scenarios], fontsize=8.8, color="#1E293B")
+    ax1.set_ylim(0, 118)
+    ax1.set_ylabel("Task Success (% of 6 runs)", fontsize=10.5, fontweight="bold", color="#1E293B")
+    ax1.set_title("Long-Context RLM Suite (Both Models Combined, 144 Runs)", fontsize=11.3, fontweight="bold", color="#0F172A", pad=12)
+    _style_axes(ax1)
+    ax1.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.19), ncol=4, fontsize=9.5)
+
+    # Panel B: Latency comparison for the two 100%-passing adapters (XML vs DSML) by model
+    models = [
+        ("openai/deepseek-4.1-flash", "4.1-flash"),
+        ("openai/deepseek-4.1-flash-1214", "4.1-flash-1214"),
+    ]
+    x2 = np.arange(len(models))
+    w2 = 0.30
+    for idx, ad in enumerate(["xml", "dsml"]):
+        lats = []
+        for m_id, _ in models:
+            sub = [r for r in rlm_rows if r["adapter"] == ad and r["model"] == m_id]
+            lats.append(sum(float(r["latency_s"]) for r in sub) / len(sub))
+        bars = ax2.bar(
+            x2 + (idx - 0.5) * w2,
+            lats,
+            w2 * 0.9,
+            label=LABELS[ad],
+            color=COLORS[ad],
+            edgecolor="#1E3A8A" if ad == "dsml" else "none",
+            linewidth=1.1 if ad == "dsml" else 0,
+        )
+        for bar, val in zip(bars, lats):
+            ax2.text(
+                bar.get_x() + bar.get_width() / 2,
+                val + 0.4,
+                f"{val:.1f}s",
+                ha="center",
+                va="bottom",
+                fontsize=9.2,
+                fontweight="bold" if ad == "dsml" else "normal",
+                color="#1E3A8A" if ad == "dsml" else "#334155",
+            )
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels([lbl for _, lbl in models], fontsize=9.8, color="#1E293B")
+    ax2.set_ylim(0, 22)
+    ax2.set_ylabel("Avg RLM Latency (s)", fontsize=10.5, fontweight="bold", color="#1E293B")
+    ax2.set_title("RLM Latency: XML vs DSML (100% Pass)", fontsize=11.3, fontweight="bold", color="#0F172A", pad=12)
+    _style_axes(ax2)
+    ax2.legend(frameon=False, loc="upper left", fontsize=9.0)
+
     fig.text(
         0.5,
         0.015,
-        "*XMLAdapter incurred 1 parse failure on rlm_code_audit, recovered via hidden JSONAdapter fallback. DSMLAdapter had 0 parse failures across all 20 runs.",
+        "*Sub-LLM tasks require llm_query / llm_query_batched.  †XMLAdapter had 3 RLM parse failures recovered via hidden JSON fallback; DSMLAdapter had 0.",
         ha="center",
-        fontsize=8.5,
+        fontsize=8.3,
         color="#64748B",
         style="italic",
     )
 
     fig.tight_layout()
-    fig.subplots_adjust(bottom=0.23)
+    fig.subplots_adjust(bottom=0.23, wspace=0.24)
     fig.savefig(FIGURES_DIR / "rlm_scenarios.png", dpi=220, facecolor="white")
     plt.close(fig)
 
 
 def plot_react_efficiency(rows: list[dict[str, str]]) -> None:
     react_rows = [r for r in rows if r["suite"] == "react"]
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.4))
+    n_per_ad = len([r for r in react_rows if r["adapter"] == "dsml"])
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 4.5))
     fig.patch.set_facecolor("white")
 
-    # Left: ReAct parse failures (27 runs per adapter)
+    # Left: ReAct parse failures
     order = ["json", "xml", "chat", "dsml"]
     pf_counts = [sum(int(r["parse_failures"]) for r in react_rows if r["adapter"] == ad) for ad in order]
+    max_pf = max(pf_counts) if pf_counts else 10
     x = np.arange(len(order))
     bars1 = ax1.bar(
         x,
@@ -235,10 +288,10 @@ def plot_react_efficiency(rows: list[dict[str, str]]) -> None:
         linewidth=1.1,
     )
     for bar, pf, ad in zip(bars1, pf_counts, order):
-        note = " (70% pass)" if ad == "json" else (" (JSON fallback)" if ad == "xml" else "")
+        note = " (63% pass)" if ad == "json" else (" (JSON fallback)" if ad == "xml" else "")
         ax1.text(
             bar.get_x() + bar.get_width() / 2,
-            pf + 0.6,
+            pf + max_pf * 0.025,
             f"{pf}{note}",
             ha="center",
             va="bottom",
@@ -248,17 +301,20 @@ def plot_react_efficiency(rows: list[dict[str, str]]) -> None:
         )
     ax1.set_xticks(x)
     ax1.set_xticklabels([LABELS[ad] for ad in order], fontsize=9.8, color="#1E293B")
-    ax1.set_ylim(0, 28)
-    ax1.set_ylabel("Total Parse Failures (27 runs)", fontsize=10.5, fontweight="bold", color="#1E293B")
-    ax1.set_title("ReAct Parse Failures (9 Scenarios × 3 Runs)", fontsize=11.5, fontweight="bold", color="#0F172A", pad=12)
+    ax1.set_ylim(0, max_pf * 1.22)
+    ax1.set_ylabel(f"Total Parse Failures ({n_per_ad} runs)", fontsize=10.5, fontweight="bold", color="#1E293B")
+    ax1.set_title(f"ReAct Parse Failures (9 Scenarios × 2 Models)", fontsize=11.5, fontweight="bold", color="#0F172A", pad=12)
     _style_axes(ax1)
 
-    # Right: Average total tokens per ReAct run (100%-passing adapters highlighted)
+    # Right: Average total tokens per ReAct run
     tok_order = ["xml", "chat", "dsml", "json"]
     avg_toks = [
-        sum(int(r["prompt_tokens"]) + int(r["completion_tokens"]) for r in react_rows if r["adapter"] == ad) / 27
+        sum(int(r["prompt_tokens"]) + int(r["completion_tokens"]) for r in react_rows if r["adapter"] == ad) / n_per_ad
         for ad in tok_order
     ]
+    xml_tok = avg_toks[0]
+    dsml_tok = avg_toks[2]
+    pct_less = round(100.0 * (1.0 - dsml_tok / xml_tok))
     x2 = np.arange(len(tok_order))
     bars2 = ax2.bar(
         x2,
@@ -270,7 +326,7 @@ def plot_react_efficiency(rows: list[dict[str, str]]) -> None:
         hatch=["//" if ad == "json" else "" for ad in tok_order],
     )
     for bar, tok, ad in zip(bars2, avg_toks, tok_order):
-        extra = "\n(-28% vs XML)" if ad == "dsml" else ("\n(70% pass)" if ad == "json" else "")
+        extra = f"\n(-{pct_less}% vs XML)" if ad == "dsml" else ("\n(63% pass)" if ad == "json" else "")
         ax2.text(
             bar.get_x() + bar.get_width() / 2,
             tok + 120,
@@ -283,7 +339,7 @@ def plot_react_efficiency(rows: list[dict[str, str]]) -> None:
         )
     ax2.set_xticks(x2)
     ax2.set_xticklabels([LABELS[ad] for ad in tok_order], fontsize=9.8, color="#1E293B")
-    ax2.set_ylim(0, 5800)
+    ax2.set_ylim(0, max(avg_toks) * 1.25)
     ax2.set_ylabel("Avg Total Tokens / Run", fontsize=10.5, fontweight="bold", color="#1E293B")
     ax2.set_title("ReAct Token Footprint (Lower Is Cheaper)", fontsize=11.5, fontweight="bold", color="#0F172A", pad=12)
     _style_axes(ax2)

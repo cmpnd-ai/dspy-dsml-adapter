@@ -54,6 +54,7 @@ def test_adapter_defaults():
     a = DSMLAdapter()
     assert a.dialect == "v4"
     assert a.use_native_function_calling is True
+    assert a.use_native_reasoning is True
     assert a.use_json_adapter_fallback is False
     assert a.strict_parse is False
 
@@ -61,6 +62,7 @@ def test_adapter_defaults():
 def test_adapter_dialect_options():
     assert DSMLAdapter(dialect="v4.1").dialect == "v4.1"
     assert DSMLAdapter(dialect="v3.2").dialect == "v3.2"
+    assert DSMLAdapter(dialect="ascii").dialect == "ascii"
     with pytest.raises(ValueError):
         DSMLAdapter(dialect="invalid")  # type: ignore[arg-type]
 
@@ -159,7 +161,7 @@ def test_format_tool_signature_and_history_replay():
     # Text-native mode replays assistant DSML + merged <tool_result> user turn.
     prompt = DSMLAdapter(use_native_function_calling=False).format(_react_signature(), [], inputs)
     assert [m.role for m in prompt.messages] == ["user", "assistant", "user"]
-    assert "### Available Tool Schemas" in prompt.system
+    assert "<tool_definitions>" in prompt.system
 
     assistant = prompt.messages[1].parts[0].text
     assert assistant.startswith("Checking Tokyo.\n\n")
@@ -458,6 +460,62 @@ def test_postprocess_does_not_rescue_incomplete_deliberation():
     resp = _response(ThinkingPart("Wait, I should probably output answer soon..."))
     with pytest.raises(AdapterParseError):
         DSMLAdapter()._call_postprocess(_SimpleSig, _SimpleSig, [resp])
+
+
+def test_native_reasoning_strips_reasoning_field_and_reads_thinking():
+    """With use_native_reasoning=True (default), ChainOfThought drops the
+    textual `reasoning` field even when lm.supports_reasoning is False, and
+    populates it from ThinkingPart."""
+    cot_sig = dspy.ChainOfThought("question -> answer").predict.signature
+    lm = DummyLM([{"answer": "42"}])
+    adapter = DSMLAdapter(use_native_reasoning=True)
+    processed = adapter._call_preprocess(lm, {}, cot_sig, {"question": "6*7?"})
+    assert "reasoning" not in processed.output_fields
+    assert "answer" in processed.output_fields
+
+    # Respects explicit opt-out via thinking={"type": "disabled"} or use_native_reasoning=False
+    # (DSPy renames surviving default Reasoning fields to their fallback wire name `plan`).
+    processed_disabled = adapter._call_preprocess(
+        lm, {"extra_body": {"thinking": {"type": "disabled"}}}, cot_sig, {"question": "6*7?"}
+    )
+    assert "plan" in processed_disabled.output_fields
+
+    processed_off = DSMLAdapter(use_native_reasoning=False)._call_preprocess(lm, {}, cot_sig, {"question": "6*7?"})
+    assert "plan" in processed_off.output_fields
+
+    # Postprocess populates Reasoning from ThinkingPart
+    resp = _response(
+        ThinkingPart("6 times 7 equals 42."),
+        TextPart(f'<{DSML_TOKEN}parameter name="answer" string="true">42</{DSML_TOKEN}parameter>'),
+    )
+    vals = adapter._call_postprocess(processed, cot_sig, [resp])
+    assert vals[0]["answer"] == "42"
+    assert vals[0]["reasoning"] == Reasoning(content="6 times 7 equals 42.")
+
+
+def test_native_react_demos_preserved_as_tool_call_parts():
+    """ReAct few-shot demos (e.g. from BootstrapFewShot / GEPA) must survive
+    format() in native tool-calling mode as native ToolCallPart + tool_result turns."""
+    sig = _react_signature()
+    lm = DummyLM([{"response": ""}])
+    adapter = DSMLAdapter(use_native_function_calling=True)
+    inputs = _react_inputs("Weather in Paris?")
+    processed = adapter._call_preprocess(lm, {}, sig, inputs)
+
+    demo_calls = ToolCalls.from_dict_list([{"id": "d0", "name": "get_weather", "args": {"city": "Tokyo"}}])
+    demo_results = ToolCallResults.from_tool_calls_and_values(demo_calls, ["sunny, 72F"], [False])
+    demo = {
+        "question": "Weather in Tokyo?",
+        "turn_budget": "Turn 1 of 20 (19 more after this one).",
+        "next_thought": "Check Tokyo weather.",
+        "tool_calls": demo_calls.model_copy(update={"tool_call_results": demo_results}),
+    }
+    prompt = adapter.format(processed, [demo], inputs)
+    assert [m.role for m in prompt.messages] == ["user", "assistant", "tool", "user"]
+    assert prompt.messages[1].parts[0].text == "Check Tokyo weather."
+    assert prompt.messages[1].parts[1].name == "get_weather"
+    assert prompt.messages[1].parts[1].input == {"city": "Tokyo"}
+    assert prompt.messages[2].role == "tool"
 
 
 def test_postprocess_reads_responses_api_reasoning_text():

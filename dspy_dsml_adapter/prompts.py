@@ -17,41 +17,43 @@ from dspy.signatures.signature import Signature
 
 from dspy_dsml_adapter.parsing import DSML_TOKEN, is_string_like_annotation
 
-DSMLDialect = Literal["v4", "v4.1", "v3.2"]
+DSMLDialect = Literal["v4", "v4.1", "v3.2", "ascii"]
+ASCII_DSML_TOKEN = "|DSML|"
 
 
 @dataclass(frozen=True)
 class DialectTags:
-    """Tag names for one DeepSeek DSML dialect."""
+    """Tag names and delimiter token for one DeepSeek DSML dialect."""
 
     calls_block: str
     invoke_tag: str
     param_tag: str
+    token: str = DSML_TOKEN
 
     def open_calls(self) -> str:
-        return f"<{DSML_TOKEN}{self.calls_block}>"
+        return f"<{self.token}{self.calls_block}>"
 
     def close_calls(self) -> str:
-        return f"</{DSML_TOKEN}{self.calls_block}>"
+        return f"</{self.token}{self.calls_block}>"
 
     def open_invoke(self, name: str) -> str:
-        return f'<{DSML_TOKEN}{self.invoke_tag} name="{name}">'
+        return f'<{self.token}{self.invoke_tag} name="{name}">'
 
     def close_invoke(self) -> str:
-        return f"</{DSML_TOKEN}{self.invoke_tag}>"
+        return f"</{self.token}{self.invoke_tag}>"
 
     def render_param(self, name: str, value: str, is_string: bool, multiline: bool = False) -> str:
         flag = "true" if is_string else "false"
         if multiline:
             return (
-                f'<{DSML_TOKEN}{self.param_tag} name="{name}" string="{flag}">\n'
+                f'<{self.token}{self.param_tag} name="{name}" string="{flag}">\n'
                 f"{value}\n"
-                f"</{DSML_TOKEN}{self.param_tag}>"
+                f"</{self.token}{self.param_tag}>"
             )
         return (
-            f'<{DSML_TOKEN}{self.param_tag} name="{name}" string="{flag}">'
+            f'<{self.token}{self.param_tag} name="{name}" string="{flag}">'
             f"{value}"
-            f"</{DSML_TOKEN}{self.param_tag}>"
+            f"</{self.token}{self.param_tag}>"
         )
 
 
@@ -63,6 +65,8 @@ DIALECT_TAGS: dict[DSMLDialect, DialectTags] = {
     "v4.1": DialectTags(calls_block=" calls", invoke_tag=" invoke", param_tag=" parameter"),
     # DeepSeek-V3.2 DSML.
     "v3.2": DialectTags(calls_block="function_calls", invoke_tag="invoke", param_tag="parameter"),
+    # ASCII-pipe DSML (immune to both V4 and V4.1 server-side full-width DSML parsers).
+    "ascii": DialectTags(calls_block=" calls", invoke_tag=" invoke", param_tag=" parameter", token=ASCII_DSML_TOKEN),
 }
 
 
@@ -115,12 +119,13 @@ def build_tool_system_prompt(
     tags: DialectTags,
     required_tool: str | None = None,
 ) -> str:
-    """Build a DeepSeek-native DSML system prompt for tool-calling signatures
-    (such as `dspy.ReAct`).
+    """Build a text-native DSML system prompt for tool-calling signatures
+    (used when `use_native_function_calling=False`).
 
-    Mirrors DeepSeek's official `TOOLS_TEMPLATE` layout (DSML syntax exemplar,
-    `string="true|false"` rule, JSON-lines `### Available Tool Schemas`) so
-    DeepSeek-V4 / V4.1 stays in its trained agentic distribution.
+    Avoids DeepSeek-V4.1's exact native chat-template headings (`## Tools` /
+    `### Available Tool Schemas`) so V4.1 models do not reflexively emit spaced
+    `<｜DSML｜ calls>` tokens that gateway parsers intercept and discard when
+    `tools` is not sent in the API payload.
     """
     tool_list = list(tools)
     sections: list[str] = []
@@ -135,12 +140,12 @@ def build_tool_system_prompt(
         tags,
     )
     protocol = (
-        "## Tools\n\n"
+        "Tool Calling Protocol:\n"
         "You have access to a set of tools to help complete the task. "
-        f'On each turn, write brief plain-text reasoning if helpful, then invoke tools by writing a "{tags.open_calls()}" block like the following:\n\n'
+        f'On each turn, write brief plain-text reasoning if helpful, then invoke tools using this exact "{tags.open_calls()}" block format (match the exact delimiters and spacing shown):\n\n'
         f"{tags.open_calls()}\n"
         f'{tags.open_invoke("$TOOL_NAME")}\n'
-        f'<{DSML_TOKEN}{tags.param_tag} name="$PARAMETER_NAME" string="true|false">$PARAMETER_VALUE</{DSML_TOKEN}{tags.param_tag}>\n'
+        f'<{tags.token}{tags.param_tag} name="$PARAMETER_NAME" string="true|false">$PARAMETER_VALUE</{tags.token}{tags.param_tag}>\n'
         f"{tags.close_invoke()}\n"
         f"{tags.close_calls()}\n\n"
         'String parameters MUST be specified verbatim (no JSON or XML escaping) with `string="true"`. '
@@ -155,7 +160,7 @@ def build_tool_system_prompt(
     if has_submit:
         sections.append(
             "When you have enough information to answer, call the `submit` tool with every required "
-            f"output field as its own `<{DSML_TOKEN}{tags.param_tag} ...>` element. "
+            f"output field as its own `<{tags.token}{tags.param_tag} ...>` element. "
             "Do not answer only in plain text; the task finishes when you call `submit`."
         )
 
@@ -167,9 +172,10 @@ def build_tool_system_prompt(
     if tool_list:
         schemas = "\n".join(_to_json(tool_to_deepseek_schema(t)) for t in tool_list)
         sections.append(
-            "### Available Tool Schemas\n\n"
-            f"{schemas}\n\n"
-            "You MUST strictly follow the above defined tool names and parameter schemas."
+            "<tool_definitions>\n"
+            f"{schemas}\n"
+            "</tool_definitions>\n\n"
+            "You MUST strictly follow the above tool names, parameter schemas, and exact call delimiters."
         )
 
     return "\n\n".join(sections)
@@ -211,7 +217,9 @@ def build_field_output_reminder(signature: type[Signature], tags: DialectTags) -
         is_str = is_string_like_annotation(field.annotation)
         flag = "true" if is_str else "false"
         type_hint = "" if is_str else f" (valid JSON for `{get_annotation_name(field.annotation)}`)"
-        parts.append(f'`<{DSML_TOKEN}{tags.param_tag} name="{name}" string="{flag}">...</{DSML_TOKEN}{tags.param_tag}>`{type_hint}')
+        parts.append(
+            f'`<{tags.token}{tags.param_tag} name="{name}" string="{flag}">...</{tags.token}{tags.param_tag}>`{type_hint}'
+        )
 
     return (
         "Respond with the output fields using DSML parameter tags in this order: "

@@ -413,10 +413,12 @@ class DSMLAdapter(ChatAdapter):
     # -------- format --------
 
     def format_system_message(self, signature: type[Signature]) -> str:
+        # Place task instructions before DSML field structure so optimizer-mutated
+        # instructions (e.g. GEPA / MIPROv2) cannot override the wire format.
         sections = [
             self.format_field_description(signature),
-            self.format_field_structure(signature),
             self.format_task_description(signature),
+            self.format_field_structure(signature),
         ]
         return "\n\n".join(s for s in sections if s and s.strip())
 
@@ -448,13 +450,21 @@ class DSMLAdapter(ChatAdapter):
     def format_demos(self, signature: type[Signature], demos: list[dict[str, Any]]) -> list[Message]:
         """Format few-shot demos, including native `ToolCallPart` demos for
         `dspy.ReAct` when `use_native_function_calling=True`."""
+        # Strip `dspy.History` input fields from demo formatting so bootstrapped
+        # traces (e.g. from `BootstrapFewShot` on `ReAct` or `RLM`) do not dump
+        # raw serialized history blobs into demo user turns.
+        demo_sig = signature
+        history_field = self._get_history_field_name(demo_sig)
+        if history_field:
+            demo_sig = demo_sig.delete(history_field)
+
         orig_sig = _ORIGINAL_SIGNATURE.get()
         if (
             self.use_native_function_calling
             and demos
             and orig_sig is not None
             and _is_tool_signature(orig_sig)
-            and not _is_tool_signature(signature)
+            and not _is_tool_signature(demo_sig)
         ):
             tc_field = _tool_calls_field(orig_sig)
             thought_field = _thought_field(orig_sig)
@@ -467,7 +477,7 @@ class DSMLAdapter(ChatAdapter):
                 calls = ToolCalls.model_validate(raw_calls)
                 if not calls.tool_calls:
                     continue
-                user_text = self.format_user_message_content(signature, demo)
+                user_text = self.format_user_message_content(demo_sig, demo)
                 if user_text:
                     messages.append(user_message(user_text))
 
@@ -484,6 +494,10 @@ class DSMLAdapter(ChatAdapter):
                     parts.append(ToolCallPart(id=cid, name=call.name, input=serialize_for_json(call.args or {})))
                 messages.append(Message.assistant(parts))
 
+                # OpenAI-compatible gateways require every assistant ToolCallPart
+                # to be followed by a matching `role="tool"` message. Bootstrapped
+                # ReAct demos record `tool_calls` before tool execution, so supply
+                # a compact placeholder result when `tool_call_results` is absent.
                 if calls.tool_call_results is not None:
                     results = ToolCallResults.model_validate(calls.tool_call_results)
                     if len(results.tool_call_results) == len(ensured_ids):
@@ -500,9 +514,18 @@ class DSMLAdapter(ChatAdapter):
                                 ]
                             )
                         )
+                        continue
+                messages.append(
+                    Message.tool(
+                        [
+                            tool_result(cid, "(example tool executed)", name=call.name)
+                            for cid, call in zip(ensured_ids, calls.tool_calls)
+                        ]
+                    )
+                )
             return messages
 
-        return super().format_demos(signature, demos)
+        return super().format_demos(demo_sig, demos)
 
     def format_field_description(self, signature: type[Signature]) -> str:
         return build_field_descriptions(signature)

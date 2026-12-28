@@ -1,0 +1,7 @@
+experiment,optimizer,adapter,baseline_score,compiled_score,delta,parse_failures,demos_bootstrapped,elapsed_s
+bootstrap_react,BootstrapFewShot,dsml,1.0,1.0,0.0,0,3,29.6
+gepa_triage,GEPA,chat,0.806,1.0,0.194,0,0,137.6
+gepa_triage,GEPA,json,0.694,1.0,0.306,0,0,70.2
+gepa_triage,GEPA,xml,0.778,1.0,0.222,3,0,129.0
+gepa_triage,GEPA,dsml,0.806,1.0,0.194,0,0,246.8
+mipro_triage,MIPROv2,dsml,0.778,0.889,0.111,0,3,154.3

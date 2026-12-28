@@ -126,6 +126,31 @@ Nine scenarios (all 8 from `dspy-qwen-adapter` plus `s_typed_nested_args` and a 
 
 ---
 
+## Suite 3: DSPy Optimizers (`BootstrapFewShot`, `GEPA`, `MIPROv2` on `deepseek-4.1-flash-1214`)
+
+We evaluated `DSMLAdapter` end-to-end with three DSPy 3.5.1 optimizers on LunaRoute (`openai/deepseek-4.1-flash-1214`, `num_threads=4`, raw results in [`harness/results/optimizers/optimizers_1214.csv`](../harness/results/optimizers/optimizers_1214.csv)):
+
+1. **`BootstrapFewShot` on `dspy.ReAct`**: 3-tool customer-account workflow (`lookup_customer`, `lookup_orders`, `check_rebate`), compiling 3 bootstrapped native tool-calling demos, saving to disk (`compiled.save(...)`), reloading (`reloaded.load(...)`), and executing live on held-out accounts.
+2. **`GEPA` on hidden-policy `TriageTicket` (`dspy.ChainOfThought`)**: 12 train / 12 dev tickets governed by 5 undocumented house triage rules (SSO/SAML always `P0/secops/escalate`, billing > $5k vs ≤ $5k, EU/GDPR → `P1/secops`, prod vs staging infra, feature requests always `P3/product`), evaluated head-to-head across `ChatAdapter`, `JSONAdapter`, `XMLAdapter`, and `DSMLAdapter` with `reflection_lm=lm` and `add_format_failure_as_feedback=True`.
+3. **`MIPROv2` (`auto="light"`) on `TriageTicket` (`dspy.ChainOfThought`)**: joint demo bootstrapping + instruction proposal + minibatch Optuna search with `DSMLAdapter`.
+
+| Experiment | Optimizer | Adapter | Baseline | Compiled | Delta | Parse Fails | Bootstrapped Demos | Elapsed |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `bootstrap_react` | `BootstrapFewShot` | **`DSMLAdapter`** | 1.000 | **1.000** | +0.000 | **0** | 3 | 29.6s |
+| `gepa_triage` | `GEPA` (budget=48) | `ChatAdapter` | 0.806 | 1.000 | +0.194 | 0 | 0 | 137.6s |
+| `gepa_triage` | `GEPA` (budget=48) | `JSONAdapter` | 0.694 | 1.000 | +0.306 | 0 | 0 | 70.2s |
+| `gepa_triage` | `GEPA` (budget=48) | `XMLAdapter` | 0.778 | 1.000 | +0.222 | 3* | 0 | 129.0s |
+| `gepa_triage` | `GEPA` (budget=72) | **`DSMLAdapter`** | 0.806 | **1.000** | **+0.194** | **0** | 0 | 246.8s |
+| `mipro_triage` | `MIPROv2` (`auto="light"`) | **`DSMLAdapter`** | 0.778 | **0.889** | **+0.111** | **0** | 3 | 154.3s |
+
+*\*`XMLAdapter` hit 3 parse failures during `GEPA` reflection/evaluation. `DSMLAdapter` recorded **0 parse failures** across `BootstrapFewShot`, `GEPA`, and `MIPROv2`.*
+
+**Optimizer-specific fixes discovered during testing:**
+- **Bootstrapped `ReAct` demo pairing & `History` stripping**: `BootstrapFewShot` records `react.react` outputs before tool execution (`tool_call_results=None`) alongside a serialized `history` input field. `DSMLAdapter.format_demos` now strips `dspy.History` fields from demos and pairs every native `ToolCallPart` with a matching `role="tool"` message (`(example tool executed)` when `tool_call_results` is absent), preventing OpenAI-compatible 400 errors on compiled `ReAct` replay.
+- **System prompt section ordering**: `GEPA`'s reflection LM can propose instructions like `"Return a JSON object..."` inside `signature.instructions`. Placing `format_field_structure` *after* `format_task_description` in `DSMLAdapter.format_system_message` keeps the DSML wire-format specification authoritative over mutated task instructions (bringing `GEPA` on `DSMLAdapter` from `0.806 → 1.000` with `0` parse failures).
+
+---
+
 ## Additional Live Verifications on `deepseek-4.1-flash-1214`
 
 Outside the main 408-run matrix, we also live-verified four capabilities on LunaRoute `deepseek-4.1-flash-1214`:

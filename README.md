@@ -64,6 +64,19 @@ DSPy 3.5.1's stock adapters hit four real problems on DeepSeek-V4.1 endpoints (L
 
 ![ReAct Parse Failures and Token Footprint](https://raw.githubusercontent.com/cmpnd-ai/dspy-dsml-adapter/main/docs/figures/react_efficiency.png)
 
+### DSPy Optimizers (`BootstrapFewShot`, `GEPA`, `MIPROv2` on `deepseek-4.1-flash-1214`)
+
+Verified end-to-end on LunaRoute (`num_threads=4`) with **0 parse failures** across all three optimizers (details in [docs/benchmarks.md](https://github.com/cmpnd-ai/dspy-dsml-adapter/blob/main/docs/benchmarks.md#suite-3-dspy-optimizers-bootstrapfewshot-gepa-miprov2-on-deepseek-41-flash-1214)):
+
+| Optimizer | Task / Module | Adapter | Baseline | Compiled | Delta | Parse Fails |
+|---|---|---|---:|---:|---:|---:|
+| `BootstrapFewShot` | Multi-tool `dspy.ReAct` (+ `save`/`load`) | **`DSMLAdapter`** | 1.000 | **1.000** | +0.000 (3 demos) | **0** |
+| `GEPA` | Hidden-policy `TriageTicket` (`ChainOfThought`) | `ChatAdapter` | 0.806 | 1.000 | +0.194 | 0 |
+| `GEPA` | Hidden-policy `TriageTicket` (`ChainOfThought`) | `JSONAdapter` | 0.694 | 1.000 | +0.306 | 0 |
+| `GEPA` | Hidden-policy `TriageTicket` (`ChainOfThought`) | `XMLAdapter` | 0.778 | 1.000 | +0.222 | 3* |
+| `GEPA` | Hidden-policy `TriageTicket` (`ChainOfThought`) | **`DSMLAdapter`** | 0.806 | **1.000** | **+0.194** | **0** |
+| `MIPROv2` (`auto="light"`) | Hidden-policy `TriageTicket` (`ChainOfThought`) | **`DSMLAdapter`** | 0.778 | **0.889** | **+0.111** (3 demos) | **0** |
+
 ## Install
 
 ```bash
@@ -206,6 +219,7 @@ for MODEL in openai/deepseek-4.1-flash openai/deepseek-4.1-flash-1214; do
 done
 python -m harness.analyze
 python -m harness.plot_results
+python -m harness.run_opt_bench
 ```
 
 ## License

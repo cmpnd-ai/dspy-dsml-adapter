@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dspy-dsml-adapter"
-version = "0.2.0"
+version = "0.2.1"
 description = "A drop-in DSPy 3.5+ adapter using DeepSeek Markup Language (DSML) for DeepSeek-V4 series models across Predict, ReAct, and RLM."
 readme = "README.md"
 requires-python = ">=3.12"

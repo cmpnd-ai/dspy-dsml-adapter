@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dspy-dsml-adapter"
+version = "0.1.0"
+description = "A drop-in DSPy 3.5+ adapter using DeepSeek Markup Language (DSML) for DeepSeek-V4 series models across Predict, ReAct, and RLM."
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+authors = [
+    {name = "Drew Breunig", email = "dbreunig@gmail.com"},
+]
+keywords = ["dspy", "deepseek", "dsml", "llm", "tool-calling", "agents", "react", "rlm", "adapter"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+dependencies = [
+    "dspy>=3.5.1",
+    "json-repair>=0.25",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-cov", "build>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/cmpnd-ai/dspy-dsml-adapter"
+Repository = "https://github.com/cmpnd-ai/dspy-dsml-adapter"
+Issues = "https://github.com/cmpnd-ai/dspy-dsml-adapter/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["dspy_dsml_adapter"]
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "tests/",
+    "harness/",
+    "docs/",
+    ".venv/",
+    "dist/",
+    "build/",
+    "*.egg-info/",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
